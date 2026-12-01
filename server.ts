@@ -57,6 +57,9 @@ interface FleetDatabase {
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.resolve(DATA_DIR, 'fleet-db.json');
+const DEFAULT_APPS_SCRIPT_URL =
+  (process.env.APPS_SCRIPT_URL || '').trim() ||
+  'https://script.google.com/macros/s/AKfycbzDyMU0D52xg4BpqNaJhrYy2968VS6DTiM0vkRVZQOsVAUEQIQw4g2lzvLcvAFKshTbOg/exec';
 
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim() || 'pvhkd';
 const ADMIN_SALT = '917b4aa3e9a75ec0a1bb06c61bbac4a1';
@@ -148,7 +151,7 @@ function createInitialDatabase(): FleetDatabase {
     vehicles: buildSeeded2TVehicles(now),
     trips: [],
     settings: {
-      appsScriptUrl: '',
+      appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
       lastTestedAt: '',
     },
   };
@@ -182,7 +185,7 @@ async function readDatabase(): Promise<FleetDatabase> {
         vehicles,
         trips,
         settings: {
-          appsScriptUrl: parsed.settings?.appsScriptUrl || '',
+          appsScriptUrl: parsed.settings?.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
           lastTestedAt: parsed.settings?.lastTestedAt || '',
         },
       };
@@ -195,7 +198,7 @@ async function readDatabase(): Promise<FleetDatabase> {
       vehicles,
       trips,
       settings: {
-        appsScriptUrl: parsed.settings?.appsScriptUrl || '',
+        appsScriptUrl: parsed.settings?.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
         lastTestedAt: parsed.settings?.lastTestedAt || '',
       },
     };

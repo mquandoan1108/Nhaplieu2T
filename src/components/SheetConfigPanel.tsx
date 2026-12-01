@@ -145,7 +145,7 @@ export function SheetConfigPanel({
               <span>{testing ? 'Đang kiểm tra...' : 'Gửi thử kiểm tra'}</span>
             </button>
 
-            {getIsStaticHostMode() && urlInput.trim().startsWith('https://script.google.com') && (
+            {urlInput.trim().startsWith('https://script.google.com') && (
               <button
                 type="button"
                 onClick={async () => {
@@ -163,6 +163,24 @@ export function SheetConfigPanel({
               </button>
             )}
           </div>
+
+          {getIsStaticHostMode() && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-950 space-y-1.5 leading-relaxed">
+              <p className="font-semibold">Lưu ý quan trọng khi chạy trên GitHub Pages (web tĩnh):</p>
+              <p>
+                Lưu cấu hình tại đây chỉ có tác dụng trên <strong>trình duyệt của máy này</strong>. Để toàn bộ điện thoại lái xe gửi dữ liệu về Google Sheet, chọn 1 trong 2 cách:
+              </p>
+              <ul className="list-disc list-inside space-y-1">
+                <li>
+                  <strong>Cách 1 (Khuyên dùng):</strong> Trên GitHub Repo → <strong>Settings → Secrets and variables → Actions → Variables</strong>, tạo biến{' '}
+                  <span className="font-mono bg-amber-100 px-1 rounded">VITE_APPS_SCRIPT_URL</span> dán link <span className="font-mono">/exec</span> rồi chạy lại workflow Build.
+                </li>
+                <li>
+                  <strong>Cách 2 (Nhanh):</strong> Bấm nút <strong>Sao chép link cho lái xe</strong> ở trên và gửi link có gắn <span className="font-mono">?sheet=...</span> vào nhóm lái xe.
+                </li>
+              </ul>
+            </div>
+          )}
         </form>
 
         <div className="border-t border-slate-200 pt-5 space-y-2.5 text-sm text-slate-700">
@@ -183,9 +201,9 @@ export function SheetConfigPanel({
             </li>
             <li>
               Ở mục <strong>Ai có quyền truy cập (Who has access)</strong>, bắt buộc chọn{' '}
-              <strong>Bất kỳ ai (Anyone)</strong> rồi bấm <strong>Triển khai</strong>.
+              <strong>Bất kỳ ai (Anyone)</strong> rồi bấm <strong>Triển khai</strong> (nếu cập nhật mã mới cũng cần chọn <em>Manage deployments → Edit → New version</em>).
             </li>
-            <li>Sao chép đường dẫn Web App (`https://script.google.com/macros/s/.../exec`) dán vào ô phía trên và bấm <strong>Gửi thử kiểm tra</strong>.</li>
+            <li>Sao chép đường dẫn Web App (<span className="font-mono">https://script.google.com/macros/s/.../exec</span>) dán vào ô phía trên và bấm <strong>Gửi thử kiểm tra</strong>.</li>
           </ol>
         </div>
       </div>

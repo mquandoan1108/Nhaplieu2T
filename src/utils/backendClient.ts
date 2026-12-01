@@ -18,6 +18,8 @@ const STATIC_DB_KEY = 'nhaplieu2t_static_db_v1';
 const STATIC_ADMIN_HASH = '8e0e3f287e07876e49160b01cb5ba0fa3a7c1cd6115e7f17ca35c7c804c3f6c8';
 const STATIC_ADMIN_USER = 'pvhkd';
 const STATIC_TOKEN_PREFIX = 'static-mem-';
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbzDyMU0D52xg4BpqNaJhrYy2968VS6DTiM0vkRVZQOsVAUEQIQw4g2lzvLcvAFKshTbOg/exec';
 
 interface StaticDatabase {
   vehicles: Vehicle[];
@@ -30,6 +32,10 @@ let isStaticHostMode = false;
 
 export function getIsStaticHostMode(): boolean {
   return isStaticHostMode;
+}
+
+export function hasStaticSheetConfigured(): boolean {
+  return Boolean(readStaticDb().appsScriptUrl);
 }
 
 function validateAppsScriptUrl(rawUrl: string): { valid: boolean; normalized: string; error?: string } {
@@ -48,6 +54,13 @@ function validateAppsScriptUrl(rawUrl: string): { valid: boolean; normalized: st
         valid: false,
         normalized: '',
         error: 'Chỉ chấp nhận URL thuộc tên miền script.google.com.',
+      };
+    }
+    if (parsed.pathname.endsWith('/dev') || parsed.pathname.endsWith('/edit')) {
+      return {
+        valid: false,
+        normalized: '',
+        error: 'Vui lòng dùng link Web App sau khi Deploy (kết thúc bằng /exec), không dùng link /dev hoặc /edit.',
       };
     }
     return { valid: true, normalized: parsed.toString() };
@@ -83,13 +96,15 @@ function readStaticDb(): StaticDatabase {
     typeof import.meta !== 'undefined' &&
     import.meta.env &&
     typeof import.meta.env.VITE_APPS_SCRIPT_URL === 'string'
-      ? import.meta.env.VITE_APPS_SCRIPT_URL
+      ? import.meta.env.VITE_APPS_SCRIPT_URL.trim()
       : '';
+
+  const defaultUrl = envSheetUrl || DEFAULT_APPS_SCRIPT_URL;
 
   const fallback: StaticDatabase = {
     vehicles: createDefaultVehicles(),
     trips: [],
-    appsScriptUrl: envSheetUrl || '',
+    appsScriptUrl: defaultUrl,
     lastTestedAt: '',
   };
 
@@ -104,13 +119,14 @@ function readStaticDb(): StaticDatabase {
       return absorbSheetParamFromUrl(fallback);
     }
     const parsed = JSON.parse(raw) as Partial<StaticDatabase>;
+    const storedUrl = typeof parsed.appsScriptUrl === 'string' ? parsed.appsScriptUrl.trim() : '';
     const db: StaticDatabase = {
       vehicles:
         Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0
           ? parsed.vehicles
           : fallback.vehicles,
       trips: Array.isArray(parsed.trips) ? parsed.trips : [],
-      appsScriptUrl: typeof parsed.appsScriptUrl === 'string' ? parsed.appsScriptUrl : fallback.appsScriptUrl,
+      appsScriptUrl: storedUrl || defaultUrl,
       lastTestedAt: typeof parsed.lastTestedAt === 'string' ? parsed.lastTestedAt : '',
     };
     return absorbSheetParamFromUrl(db);
@@ -149,7 +165,7 @@ async function computeSha256Hex(input: string): Promise<string> {
 async function pushToAppsScriptFromBrowser(
   appsScriptUrl: string,
   payload: Record<string, unknown>
-): Promise<{ status: SheetSyncStatus; error: string }> {
+): Promise<{ status: SheetSyncStatus; error: string; message?: string }> {
   const check = validateAppsScriptUrl(appsScriptUrl);
   if (!check.valid || !check.normalized) {
     return {
@@ -160,7 +176,7 @@ async function pushToAppsScriptFromBrowser(
 
   const body = JSON.stringify(payload);
   try {
-    // Use text/plain to avoid CORS preflight failures with Google Apps Script Web Apps
+    // Use text/plain so Google Apps Script skips CORS preflight and returns readable JSON after 302 redirect
     const res = await fetch(check.normalized, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -168,39 +184,57 @@ async function pushToAppsScriptFromBrowser(
       redirect: 'follow',
     });
     if (!res.ok) {
-      return { status: 'error', error: `Apps Script trả về mã lỗi ${res.status}` };
+      return { status: 'error', error: `Apps Script trả về mã lỗi HTTP ${res.status}` };
     }
     const text = await res.text();
+    if (text.includes('ServiceLogin') || text.includes('accounts.google.com')) {
+      return {
+        status: 'error',
+        error: 'Apps Script yêu cầu đăng nhập Google. Hãy Deploy lại và chọn "Who has access: Anyone".',
+      };
+    }
     try {
-      const parsed = JSON.parse(text) as { ok?: boolean; error?: string };
+      const parsed = JSON.parse(text) as { ok?: boolean; error?: string; message?: string };
       if (parsed.ok === false) {
         return { status: 'error', error: parsed.error || 'Apps Script báo lỗi.' };
       }
+      return { status: 'synced', error: '', message: parsed.message };
     } catch {
-      if (text.includes('ServiceLogin') || text.includes('accounts.google.com')) {
+      if (text.trim().startsWith('<')) {
         return {
           status: 'error',
-          error: 'Apps Script yêu cầu đăng nhập. Hãy chọn "Who has access: Anyone" khi Deploy.',
+          error: 'Apps Script trả về trang HTML thay vì JSON. Kiểm tra lại mã Code.gs và quyền "Anyone".',
         };
       }
-    }
-    return { status: 'synced', error: '' };
-  } catch {
-    // Google Apps Script often executes POST cleanly even when browser omits CORS read headers
-    try {
-      await fetch(check.normalized, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body,
-      });
       return { status: 'synced', error: '' };
-    } catch {
-      return {
-        status: 'error',
-        error: 'Không thể gửi dữ liệu tới Google Apps Script từ trình duyệt.',
-      };
     }
+  } catch {
+    return {
+      status: 'error',
+      error:
+        'Trình duyệt bị chặn gửi tới Apps Script. Kiểm tra URL kết thúc bằng /exec và đã Deploy ở chế độ "Who has access: Anyone".',
+    };
+  }
+}
+
+async function fetchTripsFromAppsScript(appsScriptUrl: string): Promise<TripRecord[] | null> {
+  const check = validateAppsScriptUrl(appsScriptUrl);
+  if (!check.valid || !check.normalized) return null;
+  try {
+    const sep = check.normalized.includes('?') ? '&' : '?';
+    const res = await fetch(`${check.normalized}${sep}action=listTrips`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const parsed = JSON.parse(text) as { ok?: boolean; trips?: TripRecord[] };
+    if (parsed.ok && Array.isArray(parsed.trips)) {
+      return parsed.trips;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -509,8 +543,24 @@ export async function loadAdminDashboardData(
   }
 
   const db = readStaticDb();
+  let trips = db.trips;
+  if (db.appsScriptUrl) {
+    const remoteTrips = await fetchTripsFromAppsScript(db.appsScriptUrl);
+    if (remoteTrips !== null) {
+      const remoteIds = new Set(remoteTrips.map((t) => t.id));
+      const localOnly = db.trips.filter((t) => !remoteIds.has(t.id));
+      trips = [...localOnly, ...remoteTrips].sort((a, b) => {
+        const ta = new Date(a.createdAt || a.startDate || 0).getTime();
+        const tb = new Date(b.createdAt || b.startDate || 0).getTime();
+        return tb - ta;
+      });
+      db.trips = trips;
+      saveStaticDb(db);
+    }
+  }
+
   return {
-    trips: db.trips,
+    trips,
     vehicles: db.vehicles,
     appsScriptUrl: db.appsScriptUrl,
     lastTestedAt: db.lastTestedAt,
@@ -850,7 +900,7 @@ export async function adminTestSheetUrl(
   db.lastTestedAt = testedAt;
   saveStaticDb(db);
   return {
-    message: 'Đã lưu và gửi tín hiệu kiểm tra tới Google Apps Script thành công!',
+    message: syncRes.message || 'Đã lưu và gửi tín hiệu kiểm tra tới Google Apps Script thành công!',
     lastTestedAt: testedAt,
   };
 }

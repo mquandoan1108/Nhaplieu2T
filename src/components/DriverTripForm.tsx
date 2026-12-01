@@ -24,7 +24,12 @@ import {
   TRIP_TYPE_OPTIONS,
 } from '../types/fleet';
 import { DEFAULT_PUBLIC_VEHICLES, PublicVehicleOption } from '../catalog/defaultVehicles';
-import { fetchPublicVehicles, submitPublicTrip } from '../utils/backendClient';
+import {
+  fetchPublicVehicles,
+  getIsStaticHostMode,
+  hasStaticSheetConfigured,
+  submitPublicTrip,
+} from '../utils/backendClient';
 import { BksInput } from './BksInput';
 import { PostOfficeInput } from './PostOfficeInput';
 
@@ -78,6 +83,7 @@ export function DriverTripForm() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedTrip, setSavedTrip] = useState<TripRecord | null>(null);
+  const [missingStaticSheet, setMissingStaticSheet] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -92,7 +98,10 @@ export function DriverTripForm() {
         // Fallback fleet list remains available
       })
       .finally(() => {
-        if (active) setLoadingVehicles(false);
+        if (active) {
+          setLoadingVehicles(false);
+          setMissingStaticSheet(getIsStaticHostMode() && !hasStaticSheetConfigured());
+        }
       });
     return () => {
       active = false;
@@ -244,6 +253,7 @@ export function DriverTripForm() {
       });
 
       setSavedTrip(trip);
+      setMissingStaticSheet(getIsStaticHostMode() && !hasStaticSheetConfigured());
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setErrorMessage(
@@ -265,6 +275,7 @@ export function DriverTripForm() {
   if (savedTrip) {
     const isSynced = savedTrip.sheetSyncStatus === 'synced';
     const isError = savedTrip.sheetSyncStatus === 'error';
+    const isUnlinkedStatic = !isSynced && !isError && missingStaticSheet;
 
     return (
       <section className="max-w-2xl mx-auto px-4 py-8 sm:py-12">
@@ -274,22 +285,32 @@ export function DriverTripForm() {
               className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
                 isSynced
                   ? 'bg-emerald-50 text-emerald-700'
-                  : isError
+                  : isError || isUnlinkedStatic
                   ? 'bg-amber-50 text-amber-700'
                   : 'bg-sky-50 text-sky-700'
               }`}
             >
-              <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+              {isError || isUnlinkedStatic ? (
+                <AlertCircle className="w-6 h-6" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+              )}
             </div>
             <div className="min-w-0 flex-1">
               <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
-                Đã lưu thông tin chuyến xe
+                {isSynced
+                  ? 'Đã lưu & gửi lên Google Sheet'
+                  : isError || isUnlinkedStatic
+                  ? 'Đã lưu trên máy — CHƯA gửi lên Google Sheet'
+                  : 'Đã lưu thông tin chuyến xe'}
               </h1>
               <p className="mt-1 text-sm text-slate-600">
                 {isSynced
                   ? 'Dữ liệu đã được ghi nhận tức thời vào Google Sheet.'
                   : isError
-                  ? `Dữ liệu đã lưu trên hệ thống nhưng chưa đẩy sang Google Sheet: ${savedTrip.sheetSyncError}`
+                  ? `Chuyến xe mới lưu trên thiết bị nhưng gửi Google Sheet bị lỗi: ${savedTrip.sheetSyncError}`
+                  : isUnlinkedStatic
+                  ? 'Trình duyệt trên thiết bị này chưa có đường dẫn Google Sheet nên dữ liệu mới chỉ lưu tạm trên máy của bạn. Hãy mở bằng đúng link do Quản lý gửi (hoặc báo Quản lý cài đặt VITE_APPS_SCRIPT_URL).'
                   : 'Dữ liệu đã lưu trên hệ thống (Google Sheet đang chờ quản lý cấu hình Webhook).'}
               </p>
             </div>
@@ -385,6 +406,23 @@ export function DriverTripForm() {
           Lái xe nhập đầy đủ thông tin chuyến đi, chỉ số Km đầu/cuối và đồng hồ giờ lạnh lũy kế để cập nhật trực tiếp về bảng điều hành.
         </p>
       </div>
+
+      {missingStaticSheet && (
+        <div
+          role="status"
+          className="mb-6 flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm"
+        >
+          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">Thiết bị này chưa được liên kết Google Sheet</p>
+            <p className="mt-0.5 text-amber-900">
+              Trang web hiện chạy ở chế độ web tĩnh nên cần đường dẫn Google Apps Script. Lái xe vui lòng mở link do Quản lý chia sẻ (có{' '}
+              <span className="font-mono text-xs bg-amber-100 px-1 py-0.5 rounded">?sheet=...</span>), hoặc Quản lý vào{' '}
+              <strong>Quản lý đội xe → Cài đặt Sheet</strong> để lấy link gửi cho lái xe.
+            </p>
+          </div>
+        </div>
+      )}
 
       {errorMessage && (
         <div
